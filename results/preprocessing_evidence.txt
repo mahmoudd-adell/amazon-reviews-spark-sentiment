@@ -1,0 +1,6 @@
+Original supplied notebook outputs (prior HDFS run):
+Raw rows: train 3600000, test 400000. Balanced source classes.
+Missing titles: train 77, test 10; missing text and class indices: 0 as reported.
+Hash audit reported 0 duplicate training or testing rows, conflicting training labels and overlapping train rows; historical result only.
+Word count Q1 43, median 71, Q3 109; upper limit 208.
+Prepared counts: train 3599979, test 399999. HDFS permission: rwxr-x---.

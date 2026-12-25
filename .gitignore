@@ -1,0 +1,13 @@
+.ipynb_checkpoints/
+__pycache__/
+.env
+*.csv.gz
+*.parquet
+train.csv
+test.csv
+*.zip
+member2_results/quick/
+notebooks/member2_results/quick/
+.DS_Store
+
+evidence/

@@ -1,0 +1,63 @@
+name: bigdata-project
+
+services:
+  # HDFS manager: knows where every file is stored
+  namenode:
+    image: apache/hadoop:3.4.1
+    hostname: namenode
+    user: root
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop/etc/hadoop
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        if [ ! -d /hadoop/dfs/name/current ]; then
+          /opt/hadoop/bin/hdfs namenode -format -nonInteractive
+        fi
+        exec /opt/hadoop/bin/hdfs namenode
+    ports:
+       - "127.0.0.1:9871:9870"
+    volumes:
+      - ./config/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./config/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - namenode_data:/hadoop/dfs
+    restart: unless-stopped
+
+  # HDFS storage: keeps the data itself
+  datanode:
+    image: apache/hadoop:3.4.1
+    hostname: datanode
+    user: root
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop/etc/hadoop
+    entrypoint: ["/opt/hadoop/bin/hdfs", "datanode"]
+    volumes:
+      - ./config/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./config/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - datanode_data:/hadoop/dfs
+    depends_on:
+      - namenode
+    restart: unless-stopped
+
+  # Jupyter + Spark: where we write the code
+  spark:
+    build: .
+    environment:
+      HADOOP_USER_NAME: root
+      PROJECT_SPARK_MASTER: ${PROJECT_SPARK_MASTER:-local[2]}
+      PROJECT_DRIVER_MEMORY: ${PROJECT_DRIVER_MEMORY:-3g}
+    ports:
+      - "127.0.0.1:8899:8888"
+      - "127.0.0.1:4040:4040"
+    volumes:
+      - ./notebooks:/home/jovyan/work
+      - .:/home/jovyan/project
+      - kaggle_cache:/home/jovyan/kaggle
+    command: ["start-notebook.py", "--IdentityProvider.token=bigdata"]
+    depends_on:
+      - datanode
+
+volumes:
+  namenode_data:
+  datanode_data:
+  kaggle_cache:

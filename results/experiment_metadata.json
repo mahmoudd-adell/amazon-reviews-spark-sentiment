@@ -1,0 +1,21 @@
+{
+  "run_mode": "full",
+  "storage": "local filesystem",
+  "source_dataset": "yacharki/amazon-reviews-for-sa-binary-negative-positive-csv",
+  "source_train_rows": 3599979,
+  "source_test_rows": 399999,
+  "train_rows": 3599979,
+  "test_rows": 399999,
+  "seed": 42,
+  "num_features": 65536,
+  "idf_min_doc_freq": 2,
+  "lr_max_iter": 30,
+  "lr_reg_param": 0.01,
+  "nb_smoothing": 1.0,
+  "spark_version": "3.5.3",
+  "spark_master": "local[6]",
+  "driver_memory": "5g",
+  "scaling_completed": true,
+  "training_feature_seconds": 70.02704490500003,
+  "test_feature_seconds": 5.957120459999942
+}

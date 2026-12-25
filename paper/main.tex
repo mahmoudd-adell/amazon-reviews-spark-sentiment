@@ -1,0 +1,135 @@
+\documentclass[conference,10pt]{IEEEtran}
+\usepackage{graphicx,amsmath,url,setspace,booktabs}
+\ifdefined\XeTeXversion
+  \usepackage{fontspec}
+  \setmainfont{Liberation Serif}
+\else
+  \usepackage{times}
+\fi
+\usepackage[margin=1in]{geometry}
+\doublespacing
+\pagestyle{plain}
+\begin{document}
+\title{Scalable Sentiment Analysis of Amazon Reviews Using Apache Spark}
+\author{\IEEEauthorblockN{Ibrahim Abdellatif, Mahmoud Adel Khalil, Donya Mousa}
+\IEEEauthorblockA{Nile University, Egypt}}
+\maketitle
+\thispagestyle{plain}
+\begin{abstract}
+Amazon reviews contain consumer feedback at a scale that makes manual analysis impractical. This project implements a reproducible binary sentiment analysis pipeline using Hadoop Distributed File System (HDFS) for storage and Apache Spark for processing and machine learning. The Amazon Reviews Polarity dataset comprises approximately four million reviews. Text is cleaned, tokenized and represented using term frequency--inverse document frequency. Logistic Regression and multinomial Naive Bayes are compared using accuracy, class-level and support-weighted F1, and wall-clock fitting time. An additional experiment compares 10\%, 50\%, and 100\% of the training data on the same held-out test split. The objective is to attain a weighted F1 of at least 0.85 for one model by the final submission deadline. 
+\input{results/abstract_summary.tex}
+\end{abstract}
+\begin{IEEEkeywords}
+Big data, Apache Spark, HDFS, sentiment analysis, TF-IDF, scalability
+\end{IEEEkeywords}
+\section{Introduction}
+Online stores receive millions of opinions about their products. Automated sentiment classification can summarize feedback for merchants and consumers. Processing millions of documents motivates a big data storage and processing architecture. Our approach uses Apache Spark \cite{spark} and HDFS \cite{hdfs}, with Spark MLlib \cite{mllib} to compare two sparse text classifiers. We also train both models on 10\%, 50\%, and 100\% of the data to test whether more data is worth the extra computing time.
+\subsection{Objective and scope}
+By the final submission deadline, implement a reproducible classification pipeline, evaluate both models on the original held-out test split, and target a support-weighted F1 of at least 0.85 for at least one model. Complementary success measures are accuracy, class-specific F1, confusion matrices and separate feature/model timing. The scope is binary sentiment; fake-review detection, live streaming, and fine-grained ratings are outside the project.
+\subsection{Dataset}
+The project uses the Kaggle Amazon Reviews for Sentiment Analysis (Binary) release \cite{dataset}. The uploader's matching dataset card \cite{mirror} describes 3.6 million training and 400,000 test reviews, equally divided between negative and positive classes in the source split. Ratings 1--2 are negative, ratings 4--5 positive, and rating 3 is excluded. The two CSV files are about 1.57 GB and 174 MB, with fields for class index, review title and review text. We chose this dataset because it is large, balanced, already split for testing and on the course's suggested list. The mirror declares Apache License 2.0; access and redistribution should follow the source terms. We provide acquisition code rather than redistribute the original review texts.
+\section{Related Work}
+Zhang, Zhao and LeCun \cite{zhang} compared character-level convolutional networks with traditional text representations on large document classification corpora, including Amazon review polarity. Wang and Manning \cite{wang} explored simple sentiment and topic classification baselines, motivating efficient feature-based text models. MLlib \cite{mllib} provides distributed learning and pipeline APIs. Our contribution is a transparent comparison of Logistic Regression and multinomial Naive Bayes on the same sparse representation and fixed test set, with an explicit study of how training volume affects performance and fitting time.
+\section{Methodology}
+\subsection{Project planning}
+Fig.~\ref{fig:gantt} shows the five-day relative project baseline. Existing computers, Docker, Hadoop, Spark, Jupyter and Python are allocated; the estimated incremental budget is EGP 0 excluding existing hardware, electricity and internet. The Docker configuration defaults to a 3 GB Spark driver and two local threads; the full measurement environment uses six local threads, a 5 GB driver and disk-backed features. Risk controls include retaining HDFS volumes, reducing memory demand, preserving the test split, reporting unachieved targets, and early handoff. The accompanying planning report contains the detailed risk register.
+\begin{figure}[htbp]
+\centering\includegraphics[width=\columnwidth]{figures/gantt.png}
+\caption{Proposed schedule.}\label{fig:gantt}
+\end{figure}
+\subsection{System design and data lifecycle}
+Fig.~\ref{fig:architecture} shows the source, HDFS, Spark and visualization. Docker runs HDFS NameNode, DataNode and Jupyter/Spark services. HDFS separates storage from processing; Parquet stores cleaned data as compressed columnar files; Spark computes sparse features and classifiers. The implementation supports HDFS and was originally exercised with HDFS on the team's Docker setup. The reported full model experiment runs single-host Spark on local storage using the same Kaggle CSV files and preprocessing; its timing measures data-size scaling, not HDFS I/O or multi-node speedup.
+\begin{figure}[htbp]
+\centering\includegraphics[width=\columnwidth]{figures/architecture.png}
+\caption{Project architecture.}\label{fig:architecture}
+\end{figure}
+\begin{figure}[htbp]
+\centering\includegraphics[width=\columnwidth]{figures/lifecycle.png}
+\caption{Data lifecycle and protection.}\label{fig:lifecycle}
+\end{figure}
+The stages in Fig.~\ref{fig:lifecycle} are acquisition, storage, preprocessing, analysis, and visualization. In the Docker deployment raw files stay in HDFS; the full measurement run uses an equivalent local filesystem path. Raw reviews are not included in the repository. Folder access is restricted using permission 750; links, emails and phone-like strings are removed during cleaning; charts expose aggregate statistics rather than individual review text. Pattern matching cannot guarantee complete anonymization and local permissions are not equivalent to production security.
+\subsection{Preprocessing}
+The original train/test split is preserved. The original preprocessing run reported 77 missing training titles and 10 missing test titles, and no missing review text or class indices. Missing titles become empty strings. Title and text are joined and labels mapped to 0 (negative) and 1 (positive). The prior preprocessing notebook contains a saved raw-text hash audit. Recovery reuses that historical evidence and skips repeating the costly duplicate join; it does not deduplicate rows or establish absence of leakage in a new run. Completed Parquet splits are reused, and incomplete splits are rebuilt directly from raw CSV.
+
+Regular expressions remove HTML, URLs, emails, phone-like sequences, punctuation and digits; text is lowercased and negative contractions expanded. Reviews with fewer than three cleaned words are removed. To describe long reviews, retained training word counts are examined using the interquartile rule
+\begin{equation}
+U=Q_3+1.5(Q_3-Q_1).
+\end{equation}
+Long reviews are retained because they may carry useful sentiment. Spark tokenizes and removes English stop words but preserves negations (no, nor, not). Parquet files include labels, tokens, cleaned text, word count, exclamation count, question count and negation count. Only tokens enter the controlled text-only comparison. The notebook verifies retained row counts and computes a fresh approximate word-count profile. The reported run gave approximate quartiles of 43, 70 and 109 and an upper limit of 208. Long reviews were not removed.
+\subsection{TF-IDF and classifiers}
+Spark HashingTF maps tokens to 65,536 sparse bins. The IDF estimator is fitted on training data only:
+\begin{equation}
+\operatorname{IDF}(t)=\log\frac{N+1}{DF(t)+1}.
+\end{equation}
+Bins with document frequency below 2 receive zero weight. Multiplying term frequency by IDF gives nonnegative sparse vectors; hashing avoids an explicit vocabulary but may create collisions.
+\begin{verbatim}
+tf = HashingTF(numFeatures=65536,
+    inputCol="words", outputCol="tf")
+idf = IDF(inputCol="tf",
+    outputCol="features", minDocFreq=2)
+\end{verbatim}
+Binary Logistic Regression uses a sigmoid probability, an intercept, standardization, L2 regularization (0.01), maximum 30 iterations and threshold 0.5. Multinomial Naive Bayes uses class-conditional feature weights and additive smoothing 1.0. Conditional independence is approximate for language, but Naive Bayes provides an efficient nonnegative-feature baseline.
+\begin{verbatim}
+lr = LogisticRegression(
+    maxIter=30, regParam=0.01,
+    family="binomial",
+    elasticNetParam=0.0)
+nb = NaiveBayes(
+    modelType="multinomial",
+    smoothing=1.0)
+\end{verbatim}
+The 65,536 bins limit memory use while keeping collisions manageable, the small L2 penalty reduces overfitting on sparse features, and 30 iterations cap the training cost. These settings were not tuned and stay the same at every data size.
+
+Model features are persisted to disk and materialized before either classifier is timed, then released.
+\subsection{Evaluation and scalability}
+Both models use the same fixed test split. Accuracy is the fraction correctly predicted. F1 is the harmonic mean of precision and recall; weighted F1 averages the class F1 scores weighted by class support. The 10\%, 50\%, and 100\% training experiments record actual subset sizes using seed 42. IDF is refitted only on each training subset; model settings and the full-mode test set remain fixed. Feature preparation, model fit and prediction time are recorded separately. Quick mode is a development-only setting. The reported experiment uses the entire prepared test split and actual sampled training counts. Completed model measurements are saved individually for recovery. The source CSV byte sizes and SHA-256 hashes match the uploader's dataset mirror.
+\section{Results}
+\IfFileExists{results/full_run_marker.tex}{
+\input{results/full_run_marker.tex}
+The full run used \TrainRows{} cleaned training reviews and \TestRows{} cleaned test reviews, after 21 training and one test review were removed. The original source split was balanced. Figure~\ref{fig:classdist} shows the retained class counts. Table~\ref{tab:models} and Figs.~\ref{fig:models} and~\ref{fig:confusion} compare the two models, and Table~\ref{tab:scaling} and Fig.~\ref{fig:scaling} show the effect of training volume.
+\begin{figure}[htbp]\centering
+\includegraphics[width=\columnwidth]{results/class_distribution.png}
+\caption{Prepared Amazon dataset class distribution.}\label{fig:classdist}
+\end{figure}
+\begin{table}[htbp]
+\caption{Full-set model performance (positive-class P+/R+).}\label{tab:models}
+\centering\resizebox{\columnwidth}{!}{\input{results/model_table.tex}}
+\end{table}
+\begin{figure}[htbp]\centering
+\includegraphics[width=\columnwidth]{results/model_comparison.png}
+\caption{Observed held-out accuracy and weighted F1.}\label{fig:models}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=\columnwidth]{results/confusion_matrices.png}
+\caption{Observed confusion matrices.}\label{fig:confusion}
+\end{figure}
+\begin{table}[htbp]
+\caption{Scalability measurements (same test split).}\label{tab:scaling}\centering
+\resizebox{\columnwidth}{!}{\input{results/scaling_table.tex}}
+\end{table}
+\begin{figure*}[t]\centering
+\includegraphics[width=0.94\textwidth]{results/scalability.png}
+\caption{Observed accuracy, weighted F1, and TF-IDF and classifier fitting time by training volume.}\label{fig:scaling}
+\end{figure*}
+}{
+The notebook generates a comparison table, confusion matrices, fitting-time plots and a six-row scalability table. Full-data measurements have not yet been supplied. Add the exported full-run measurements before submission. Quick-run and synthetic software-test metrics are not evidence of Amazon dataset accuracy.
+}
+\section{Discussion}
+\IfFileExists{results/full_run_marker.tex}{\input{results/discussion_summary.tex}}{The performance target and trade-off between more training data and fitting time cannot be assessed until the full experiment completes.}
+Half of the data therefore gives almost the same quality at a much lower cost. A higher F1 may justify added computation, while faster fitting may suit frequent retraining. Limitations include loss of context in unigram features, hash collisions, English-specific processing, possible leakage that the historical raw-text audit cannot definitively exclude, and potential distribution shift. Data-size effects on a single host are not cluster speedup; timings depend on hardware and Spark settings.
+\subsection{Community contribution and ethics}
+The project code is provided with this submission and at \url{https://github.com/mahmoudd-adell/amazon-reviews-spark-sentiment} under the MIT License. It includes the notebook, Docker configuration, dataset attribution, execution guide and aggregate result exports. Other students can reuse the pipeline on compatible labeled reviews. Sellers could use aggregate sentiment to prioritize human review. The project does not identify individuals or treat sentiment scores as sole evidence of product quality. Reviews in other languages may be misclassified, and about one in ten reviews is misclassified by the better model, so results should support human judgment.
+\section{Conclusion}
+The project implements a reproducible HDFS and Spark sentiment pipeline using sparse TF-IDF and two interpretable classification baselines. The data-size experiment assesses the performance and fitting-time trade-off.
+\input{results/conclusion_summary.tex}
+Future work may evaluate n-grams, multilingual processing, repeated timing runs and multi-node execution.
+\begin{thebibliography}{00}
+\bibitem{spark} M. Zaharia et al., ``Apache Spark: A unified engine for big data processing,'' \emph{Commun. ACM}, vol. 59, no. 11, pp. 56--65, 2016, doi: 10.1145/2934664.
+\bibitem{hdfs} K. Shvachko et al., ``The Hadoop distributed file system,'' in \emph{Proc. IEEE MSST}, 2010, doi: 10.1109/MSST.2010.5496972.
+\bibitem{mllib} X. Meng et al., ``MLlib: Machine learning in Apache Spark,'' \emph{J. Mach. Learn. Res.}, vol. 17, no. 34, pp. 1--7, 2016.
+\bibitem{dataset} Y. Acharki, ``Amazon Reviews for Senti-Analysis Binary -N/P+,'' Kaggle. [Online]. Available: \url{https://www.kaggle.com/datasets/yacharki/amazon-reviews-for-sa-binary-negative-positive-csv}
+\bibitem{mirror} Y. Acharki, ``Amazon Reviews Binary for Sentiment Analysis,'' Hugging Face dataset card. [Online]. Available: \url{https://huggingface.co/datasets/yassiracharki/Amazon_Reviews_Binary_for_Sentiment_Analysis}
+\bibitem{zhang} X. Zhang, J. Zhao, and Y. LeCun, ``Character-level convolutional networks for text classification,'' in \emph{Adv. Neural Inf. Process. Syst.}, vol. 28, 2015.
+\bibitem{wang} S. Wang and C. D. Manning, ``Baselines and bigrams: Simple, good sentiment and topic classification,'' in \emph{Proc. ACL}, 2012, pp. 90--94.
+\end{thebibliography}
+\end{document}
